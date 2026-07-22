@@ -1,7 +1,8 @@
 import { LEVEL_TIME, TOTAL_LEVELS, BOSS_LEVELS, AUTO_ATTACK_MODES, AUTO_ATTACK_LABELS, ROCK_DAMAGE } from "./constants.js";
 import { rand, norm } from "./utils.js";
 import { els, canvas, shell, state } from "./state.js";
-import { isEnabled, getPlayerIP, getStoredName, storeName, fetchLeaderboard, submitScore, startSession, isMySub, checkNameAvailable } from "./leaderboard.js";
+import { isEnabled, getPlayerIP, getStoredName, storeName, fetchLeaderboard, submitScore, startSession, isMySub, checkNameAvailable, registerPublicKey } from "./leaderboard.js";
+import { generateIdentity } from "./identity.js";
 import { resize, updateMoon, addEarthDamage, earthTexture } from "./world.js";
 import { resolveRockCollisions, integrateRock } from "./physics.js";
 import { spawnRock, spawnBoss, markArenaState, isOutsideArena, bounceFromMoon, clearRock, applyMagneticPull, applyStarnetField, hitRock, predictPath, updateCatastropheCompanions, spawnMagneticCompanions } from "./rocks.js";
@@ -334,7 +335,7 @@ function endGame(message) {
       lbStatusEl.textContent = "Score didn't beat your personal best — not saved.";
     } else if (result.reason === "name_taken") {
       lbStatusEl.textContent = "Name is registered to a different device.";
-    } else if (result.reason === "no_ip") {
+    } else if (result.reason === "no_ip" || result.reason === "missing_signature" || result.reason === "invalid_key" || result.reason === "signature_invalid" || result.reason === "unregistered_player" || result.reason === "key_mismatch") {
       lbStatusEl.textContent = "Couldn't verify identity — score not saved.";
     } else if (result.reason === "too_fast") {
       lbStatusEl.textContent = "Score rejected: game session too short.";
@@ -786,15 +787,33 @@ async function confirmName() {
   if (!name) { nameInput?.classList.add("input-error"); return; }
   nameInput?.classList.remove("input-error");
 
-  if (isEnabled() && state.playerIP && state.playerIP !== "unknown") {
+  if (isEnabled()) {
     if (nameConfirmBtn) nameConfirmBtn.disabled = true;
-    const available = await checkNameAvailable(name, state.playerIP);
+    const available = await checkNameAvailable(name);
     if (nameConfirmBtn) nameConfirmBtn.disabled = false;
     if (!available) {
       if (nameErrorEl) nameErrorEl.style.display = "";
       nameInput?.classList.add("input-error");
       return;
     }
+  }
+
+  // Generate a fresh ECDSA keypair and register it under this callsign.
+  // A new keypair is always generated when a name is set or changed so that
+  // each callsign is tied to a unique device identity.
+  if (isEnabled() && name !== "Guest") {
+    if (nameConfirmBtn) nameConfirmBtn.disabled = true;
+    try {
+      const pubJwk = await generateIdentity();
+      const result = await registerPublicKey(name, pubJwk);
+      if (result?.reason === "name_taken") {
+        if (nameConfirmBtn) nameConfirmBtn.disabled = false;
+        if (nameErrorEl) nameErrorEl.style.display = "";
+        nameInput?.classList.add("input-error");
+        return;
+      }
+    } catch { /* non-blocking — player can still play via legacy path */ }
+    if (nameConfirmBtn) nameConfirmBtn.disabled = false;
   }
 
   storeName(name);
