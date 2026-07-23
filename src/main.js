@@ -315,10 +315,10 @@ function endGame(message) {
   const siegeTime = state.endlessSiegeTime;
   document.getElementById("endTitle").textContent = state.damage >= 100 ? "Earth Lost" : "Mission Complete";
   document.getElementById("endMsg").textContent = message;
-  document.getElementById("endScore").textContent = isSiege
+  document.getElementById("endScore").textContent = `Score: ${state.score.toLocaleString()}`;
+  document.getElementById("endLevel").textContent = isSiege
     ? `Survived: ${fmtSiegeTime(siegeTime)}`
-    : `Score: ${state.score.toLocaleString()}`;
-  document.getElementById("endLevel").textContent = isSiege ? "Endless Siege" : `Level: ${state.level}`;
+    : `Level: ${state.level}`;
   document.getElementById("endAccuracy").textContent = `${accuracy}%`;
   document.getElementById("statsRockBody").innerHTML = Object.entries(state.rockStats).map(([type, s]) => {
     if (type === "boss") return "";
