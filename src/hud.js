@@ -2,9 +2,20 @@ import { TOTAL_LEVELS, AUTO_ATTACK_LABELS } from "./constants.js";
 import { clamp } from "./utils.js";
 import { els, state } from "./state.js";
 
+function fmtTime(secs) {
+  const m = Math.floor(secs / 60).toString().padStart(2, "0");
+  const s = Math.floor(secs % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
+}
+
 export function updateHud() {
-  els.level.textContent = `${state.level}/${TOTAL_LEVELS}`;
-  els.timer.textContent = state.bossActive ? "CATAS" : Math.max(0, Math.ceil(state.levelClock));
+  if (state.endlessSiege) {
+    els.level.textContent = "∞";
+    els.timer.textContent = fmtTime(state.endlessSiegeTime);
+  } else {
+    els.level.textContent = `${state.level}/${TOTAL_LEVELS}`;
+    els.timer.textContent = state.bossActive ? "CATAS" : Math.max(0, Math.ceil(state.levelClock));
+  }
   els.score.textContent = state.score;
   if (!els.blasterBtn.dataset.tutLocked) {
     els.blasterBtn.disabled = state.blasterDisabled || state.blasterCooldown > 0;

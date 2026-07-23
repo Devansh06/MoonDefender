@@ -99,6 +99,37 @@ export async function registerPublicKey(name, pubJwk) {
   }
 }
 
+// ── Wall of Sentinels ─────────────────────────────────────────────────────────
+
+export async function fetchSentinels() {
+  if (!isEnabled()) return [];
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/sentinel_scores?select=player_name,survival_seconds&order=survival_seconds.desc&limit=${TOP_N}`;
+    const res = await fetch(url, { headers: apiHeaders() });
+    return res.ok ? await res.json() : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function submitSentinelScore(name, survivalSeconds, sessionId = null) {
+  if (!isEnabled() || !name || survivalSeconds < 1) return null;
+  try {
+    const payload = { name, session_id: sessionId, survival_seconds: survivalSeconds };
+    const { signature, pubJwk } = await signPayload(payload);
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/submit-sentinel`, {
+      method:  "POST",
+      headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
+      body:    JSON.stringify({ ...payload, signature, pub_key_jwk: pubJwk }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) {
+    console.warn("Sentinel submit failed:", e);
+    return null;
+  }
+}
+
 // ── Session management ────────────────────────────────────────────────────────
 export async function startSession(ip) {
   if (!isEnabled()) return null;

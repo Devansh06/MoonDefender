@@ -1,7 +1,7 @@
 import { LEVEL_TIME, TOTAL_LEVELS, BOSS_LEVELS, AUTO_ATTACK_MODES, AUTO_ATTACK_LABELS, ROCK_DAMAGE } from "./constants.js";
 import { rand, norm } from "./utils.js";
 import { els, canvas, shell, state } from "./state.js";
-import { isEnabled, getPlayerIP, getStoredName, storeName, fetchLeaderboard, submitScore, startSession, isMySub, checkNameAvailable, registerPublicKey } from "./leaderboard.js";
+import { isEnabled, getPlayerIP, getStoredName, storeName, fetchLeaderboard, fetchSentinels, submitScore, submitSentinelScore, startSession, isMySub, checkNameAvailable, registerPublicKey } from "./leaderboard.js";
 import { generateIdentity } from "./identity.js";
 import { resize, updateMoon, addEarthDamage, earthTexture } from "./world.js";
 import { resolveRockCollisions, integrateRock } from "./physics.js";
@@ -72,6 +72,8 @@ export function resetGame() {
   state.hazardBanner = null;
   state.autoAttackMode = AUTO_ATTACK_MODES[0];
   state.sessionId = null; // will be set async below
+  state.endlessSiege = false;
+  state.endlessSiegeTime = 0;
   state.running = true;
   state.paused = false;
   els.pauseBtn.innerHTML = "⏸︎";
@@ -83,6 +85,7 @@ export function resetGame() {
   els.tutEndScreen?.classList.remove("show");
   els.rockEntryScreen?.classList.remove("show");
   document.getElementById("endScreen")?.classList.remove("show");
+  document.getElementById("eternalGuardianOverlay")?.classList.remove("show");
   els.overlay.classList.remove("show");
 
   // Register a server-side session so the score submission can be validated.
@@ -157,9 +160,26 @@ export function spawnScriptedRock(type, angleOverride, slow = false, levelOverri
   if (type === "magnetic" && !state.tutorialMode) spawnMagneticCompanions(rock);
 }
 
+function enterEndlessSiege() {
+  state.endlessSiege = true;
+  state.endlessSiegeTime = 0;
+  state.paused = false;
+  state.levelClock = 999999;
+  state.level = 9;
+  state.spawnClock = 2.5;
+  state.spawnRateMultiplier = 1;
+  deactivateHazardEvent();
+  state.hazardBanner = { text: "ENDLESS SIEGE — HOLD THE LINE", timeLeft: 4, color: "rgba(80, 0, 140, 0.92)" };
+}
+
 function nextLevel() {
-  if (state.level >= TOTAL_LEVELS) {
-    endGame("All 10 levels cleared. Earth survives.");
+  if (state.level >= TOTAL_LEVELS && !state.endlessSiege) {
+    state.paused = true;
+    document.getElementById("eternalGuardianOverlay")?.classList.add("show");
+    return;
+  }
+  if (state.endlessSiege) {
+    state.spawnClock = 2.5;
     return;
   }
   state.level += 1;
@@ -291,10 +311,14 @@ function endGame(message) {
     : 100;
 
   const typeLabels = { normal: "Normal", comet: "Comet", armored: "Armored", magnetic: "Magnetic", healing: "Healing", boss: "Catastrophe" };
+  const isSiege = state.endlessSiege;
+  const siegeTime = state.endlessSiegeTime;
   document.getElementById("endTitle").textContent = state.damage >= 100 ? "Earth Lost" : "Mission Complete";
   document.getElementById("endMsg").textContent = message;
-  document.getElementById("endScore").textContent = `Score: ${state.score.toLocaleString()}`;
-  document.getElementById("endLevel").textContent = `Level: ${state.level}`;
+  document.getElementById("endScore").textContent = isSiege
+    ? `Survived: ${fmtSiegeTime(siegeTime)}`
+    : `Score: ${state.score.toLocaleString()}`;
+  document.getElementById("endLevel").textContent = isSiege ? "Endless Siege" : `Level: ${state.level}`;
   document.getElementById("endAccuracy").textContent = `${accuracy}%`;
   document.getElementById("statsRockBody").innerHTML = Object.entries(state.rockStats).map(([type, s]) => {
     if (type === "boss") return "";
@@ -346,7 +370,18 @@ function endGame(message) {
     }
   };
 
-  if (name && name !== "Guest" && score > 0) {
+  if (isSiege && name && name !== "Guest") {
+    _submitChain = submitSentinelScore(name, Math.floor(siegeTime), state.sessionId).then(result => {
+      if (lbStatusEl && isEnabled()) {
+        lbStatusEl.textContent = result?.inserted
+          ? "Survival time saved to Wall of Sentinels."
+          : result?.reason === "not_beaten"
+            ? "Didn't beat your best siege time — not saved."
+            : "Couldn't save siege time.";
+      }
+      return doFetch();
+    });
+  } else if (!isSiege && name && name !== "Guest" && score > 0) {
     _submitChain = submitScore(name, score, level, ip, accuracy, state.sessionId).then(result => {
       setLbStatus(result);
       return doFetch();
@@ -354,6 +389,12 @@ function endGame(message) {
   } else {
     _submitChain = doFetch();
   }
+}
+
+function fmtSiegeTime(secs) {
+  const m = Math.floor(secs / 60).toString().padStart(2, "0");
+  const s = Math.floor(secs % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
 }
 
 function update(dt) {
@@ -493,6 +534,7 @@ function update(dt) {
     state.levelClock = 5;
   }
 
+  if (state.endlessSiege) state.endlessSiegeTime += dt;
   if (state.levelClock <= 0 && !state.bossActive && !state.tutorialMode && !state.levelTransitioning) nextLevel();
   if (state.levelTransitioning && !state.tutorialMode) {
     state.levelTransitionClock -= dt;
@@ -736,8 +778,11 @@ const _arenaLoadingEl = document.getElementById("arenaLoading");
 async function loadLeaderboardAndShowOverlay() {
   els.overlay.classList.remove("show");
   _arenaLoadingEl?.classList.add("show");
+  _sentinelRows = null;
   await loadLeaderboard();
   _arenaLoadingEl?.classList.remove("show");
+  // Reset to high scores tab each time overlay opens
+  switchLbTab("high");
   els.overlay.classList.add("show");
 }
 
@@ -767,6 +812,66 @@ document.getElementById("endLbBtn")?.addEventListener("click", () => {
     // _submitChain's doFetch will fire renderLbRows once complete because lb is now visible.
   }
 });
+
+// ── Eternal guardian overlay ──────────────────────────────────────────
+document.getElementById("enterSiegeBtn")?.addEventListener("click", () => {
+  document.getElementById("eternalGuardianOverlay")?.classList.remove("show");
+  enterEndlessSiege();
+});
+document.getElementById("retireBtn")?.addEventListener("click", () => {
+  document.getElementById("eternalGuardianOverlay")?.classList.remove("show");
+  state.paused = false;
+  endGame("10 levels cleared. Earth stands. A guardian's duty fulfilled.");
+});
+
+// ── Main menu leaderboard tabs ────────────────────────────────────────
+let _sentinelRows = null;
+
+function switchLbTab(tab) {
+  const hiTab  = document.getElementById("tabHighScores");
+  const senTab = document.getElementById("tabSentinels");
+  const lbSec  = document.getElementById("mainLbSection");
+  const senSec = document.getElementById("sentinelSection");
+  if (tab === "high") {
+    hiTab?.classList.add("active");
+    senTab?.classList.remove("active");
+    lbSec?.classList.remove("hidden");
+    senSec?.classList.add("hidden");
+  } else {
+    hiTab?.classList.remove("active");
+    senTab?.classList.add("active");
+    lbSec?.classList.add("hidden");
+    senSec?.classList.remove("hidden");
+    if (!_sentinelRows) {
+      const listEl = document.getElementById("sentinelList");
+      if (listEl) listEl.innerHTML = '<div class="lb-loading">Loading…</div>';
+      fetchSentinels().then(rows => {
+        _sentinelRows = rows;
+        renderSentinelRows(rows, document.getElementById("sentinelList"));
+      });
+    }
+  }
+}
+
+function renderSentinelRows(rows, listEl) {
+  if (!listEl) return;
+  if (!rows || !rows.length) {
+    listEl.innerHTML = '<div class="lb-empty">No sentinels yet — be the first to hold the line.</div>';
+    return;
+  }
+  const medals = ["#1", "#2", "#3"];
+  listEl.innerHTML = rows.map((row, i) => {
+    const rank = i < 3 ? `<span class="lb-medal lb-medal-${i+1}">${medals[i]}</span>` : `<span>${i + 1}</span>`;
+    return `<div class="lb-row">
+      <span class="lb-rank">${rank}</span>
+      <span class="lb-name">${escHtml(row.player_name)}</span>
+      <span class="lb-score sentinel-time">${fmtSiegeTime(row.survival_seconds)}</span>
+    </div>`;
+  }).join("");
+}
+
+document.getElementById("tabHighScores")?.addEventListener("click", () => switchLbTab("high"));
+document.getElementById("tabSentinels")?.addEventListener("click",  () => switchLbTab("sentinel"));
 
 // ── Name modal ────────────────────────────────────────────────────────
 const nameModal      = document.getElementById("nameModal");

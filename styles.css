@@ -1382,3 +1382,77 @@ kbd {
     font-size: clamp(0.68rem, 1.6vw, 0.78rem);
   }
 }
+
+/* ── Leaderboard tabs ─────────────────────────────────────────────────── */
+.lb-tabs {
+  display: flex;
+  gap: 6px;
+  margin-top: 16px;
+  margin-bottom: -1px;
+}
+.lb-tab {
+  flex: 1;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.lb-tab.active {
+  background: rgba(255,255,255,0.05);
+  color: var(--fg);
+  border-color: var(--line);
+}
+.lb-tabs + .lb-section {
+  border-top-left-radius: 0;
+}
+.lb-section.hidden { display: none; }
+
+/* ── Wall of Sentinels ───────────────────────────────────────────────── */
+.sentinel-tagline {
+  font-size: 11px;
+  color: var(--muted);
+  font-style: italic;
+  padding: 5px 12px 6px;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  background: rgba(255,255,255,0.02);
+}
+.sentinel-time {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+/* ── Eternal Guardian overlay ────────────────────────────────────────── */
+.guardian-emblem {
+  font-size: 52px;
+  line-height: 1;
+  margin-bottom: 14px;
+}
+.guardian-title {
+  font-size: clamp(17px, 3.5vw, 22px);
+  font-weight: 700;
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+.guardian-sub {
+  color: var(--muted);
+  margin: 0 0 24px;
+  line-height: 1.6;
+  font-size: 0.92em;
+}
+.nav-btn.nav-siege {
+  border: 0;
+  background: rgba(120, 0, 220, 0.82);
+  color: #e8d8ff;
+}
+.nav-btn.nav-siege:hover {
+  background: rgba(140, 20, 255, 0.9);
+}

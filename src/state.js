@@ -107,6 +107,9 @@ export const state = {
   arenaLeft: 0, arenaRight: 0,
   // hazard schedule (set by buildHazardSchedule at game start)
   hazardSchedule: [],
+  // endless siege
+  endlessSiege: false,
+  endlessSiegeTime: 0,
   // preferences (persist across resets)
   satelliteOffset: Math.PI,
   paused: false,

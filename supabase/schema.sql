@@ -111,7 +111,23 @@ end;
 $$;
 
 
--- ── 6. submit_score (legacy RPC — kept for transition) ───────────────────────
+-- ── 6. Sentinel scores — Wall of Sentinels ───────────────────────────────────
+-- Players who crossed level 10 and chose to enter Endless Siege.
+-- Ranked by survival time (seconds), not score.
+
+create table if not exists sentinel_scores (
+  id                 uuid default gen_random_uuid() primary key,
+  player_name        text not null,
+  survival_seconds   integer not null default 0,
+  player_identity_id uuid references player_identities(id),
+  created_at         timestamptz default now()
+);
+alter table sentinel_scores enable row level security;
+drop policy if exists "Public read" on sentinel_scores;
+create policy "Public read" on sentinel_scores for select using (true);
+
+
+-- ── 7. submit_score (legacy RPC — kept for transition) ───────────────────────
 -- New submissions go through the submit-score Edge Function which uses the
 -- service role key and cryptographic signature verification.
 -- This RPC remains for any clients that haven't migrated yet.

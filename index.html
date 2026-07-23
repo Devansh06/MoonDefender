@@ -81,7 +81,7 @@
           </div>
           <div class="panel-body">
             <h1>Moon Defender</h1>
-            <p>Fire from the orbiting moon. <span class="show-touch">Tap</span><span class="show-mouse">Click</span> anywhere to shoot, switch weapons below, and keep space rocks away from Earth.</p>
+            <p>Defend Earth from an endless barrage of space rocks.<br>Fire from the moon. Survive ten waves.</p>
 
             <nav class="panel-nav">
               <button id="startBtn" class="nav-btn nav-primary" type="button">Start Mission</button>
@@ -89,12 +89,27 @@
               <button id="prefsBtn" class="nav-btn" type="button">Preferences</button>
             </nav>
 
-            <section class="lb-section">
+            <div class="lb-tabs">
+              <button class="lb-tab active" id="tabHighScores" type="button">High Scores</button>
+              <button class="lb-tab" id="tabSentinels" type="button">Wall of Sentinels</button>
+            </div>
+
+            <section class="lb-section" id="mainLbSection">
               <div class="lb-header">
                 <span class="lb-title">Global High Scores</span>
                 <span id="lbStatus" class="lb-status"></span>
               </div>
               <div id="leaderboardList" class="lb-list">
+                <div class="lb-loading">—</div>
+              </div>
+            </section>
+
+            <section class="lb-section hidden" id="sentinelSection">
+              <div class="lb-header">
+                <span class="lb-title">Wall of Sentinels</span>
+              </div>
+              <p class="sentinel-tagline">Ten levels weren't enough for these supreme guardians</p>
+              <div id="sentinelList" class="lb-list">
                 <div class="lb-loading">—</div>
               </div>
             </section>
@@ -423,6 +438,24 @@
             <div class="prefs-footer">
               <button id="prefsBackBtn" class="nav-btn nav-primary" type="button">Done</button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Eternal Guardian / Endless Siege choice overlay -->
+      <div id="eternalGuardianOverlay" class="overlay">
+        <div class="panel">
+          <div class="panel-header">
+            <button class="panel-fs-btn" type="button" title="Toggle fullscreen"></button>
+          </div>
+          <div class="panel-body" style="text-align:center">
+            <div class="guardian-emblem">&#127760;</div>
+            <h2 class="guardian-title">You're the Eternal Guardian of Earth</h2>
+            <p class="guardian-sub">All 10 levels cleared. Earth survives.<br>The siege never truly ends, Defender.</p>
+            <nav class="panel-nav">
+              <button id="enterSiegeBtn" class="nav-btn nav-siege" type="button">Enter Endless Siege</button>
+              <button id="retireBtn"     class="nav-btn"           type="button">Retire from Post</button>
+            </nav>
           </div>
         </div>
       </div>
