@@ -305,6 +305,13 @@ function drawWorldMap() {
   }
 }
 
+// Guests only submit if their score/time would actually land in the visible
+// top TOP_N — named players keep the existing personal-best-beats-server-
+// side-check behavior regardless of rank (see the design doc).
+function qualifiesForTopN(rows, value, key) {
+  return rows.length < TOP_N || value > (rows[rows.length - 1]?.[key] ?? 0);
+}
+
 function endGame(message) {
   state.running = false;
   deactivateHazardEvent();
@@ -344,7 +351,8 @@ function endGame(message) {
   const score = state.score;
   const level = state.level;
   const name  = state.playerName;
-  const ip    = state.playerIP;
+  const guest = isGuestName(name);
+  const ip    = guest ? "anonymous" : state.playerIP;
 
   const doFetch = async () => {
     endLbRows = await fetchLeaderboard();
@@ -374,20 +382,30 @@ function endGame(message) {
     }
   };
 
-  if (isSiege && name && name !== "Guest") {
-    _submitChain = submitSentinelScore(name, Math.floor(siegeTime), state.sessionId).then(result => {
-      if (lbStatusEl && isEnabled()) {
-        lbStatusEl.textContent = result?.inserted
+  if (isSiege && name) {
+    const attempt = guest
+      ? fetchSentinels().then(rows => qualifiesForTopN(rows, Math.floor(siegeTime), "survival_seconds")
+          ? submitSentinelScore(name, Math.floor(siegeTime), state.sessionId)
+          : null)
+      : submitSentinelScore(name, Math.floor(siegeTime), state.sessionId);
+    _submitChain = attempt.then(result => {
+      if (lbStatusEl && isEnabled() && result) {
+        lbStatusEl.textContent = result.inserted
           ? "Survival time saved to Wall of Sentinels."
-          : result?.reason === "not_beaten"
+          : result.reason === "not_beaten"
             ? "Didn't beat your best siege time — not saved."
             : "Couldn't save siege time.";
       }
       return doFetch();
     });
-  } else if (!isSiege && name && name !== "Guest" && score > 0) {
-    _submitChain = submitScore(name, score, level, ip, accuracy, state.sessionId).then(result => {
-      setLbStatus(result);
+  } else if (!isSiege && name && score > 0) {
+    const attempt = guest
+      ? fetchLeaderboard().then(rows => qualifiesForTopN(rows, score, "score")
+          ? submitScore(name, score, level, ip, accuracy, state.sessionId)
+          : null)
+      : submitScore(name, score, level, ip, accuracy, state.sessionId);
+    _submitChain = attempt.then(result => {
+      if (result) setLbStatus(result);
       return doFetch();
     });
   } else {
