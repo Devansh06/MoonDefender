@@ -90,8 +90,12 @@ export function resetGame() {
 
   // Register a server-side session so the score submission can be validated.
   // Non-blocking: if this fails the score simply won't be accepted server-side.
-  if (isEnabled() && state.playerName && state.playerName !== "Guest") {
-    startSession(state.playerIP).then(id => { state.sessionId = id; }).catch(() => {});
+  // Guests use the "anonymous" IP sentinel: start_session/submit_score already
+  // treat it as exempt from rate-limiting and store it as-is instead of a
+  // real IP — see docs/superpowers/specs/2026-08-01-guest-scoring-design.md.
+  if (isEnabled() && state.playerName) {
+    const sessionIp = isGuestName(state.playerName) ? "anonymous" : state.playerIP;
+    startSession(sessionIp).then(id => { state.sessionId = id; }).catch(() => {});
   }
 }
 
