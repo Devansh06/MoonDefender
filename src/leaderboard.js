@@ -2,7 +2,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 import { signPayload } from "./identity.js";
 
 const TABLE = "leaderboard";
-const TOP_N = 20;
+export const TOP_N = 20;
 
 export const isEnabled = () => Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -77,6 +77,38 @@ export async function checkNameAvailable(name) {
   } catch {
     return true;
   }
+}
+
+// ── Guest names ────────────────────────────────────────────────────────────
+// Guests get an auto-assigned "Guest_XXXX" name (4 alphanumeric chars) instead
+// of typing a callsign. They never register an identity or send a real IP —
+// see main.js for how isGuestName() routes submissions through the
+// "anonymous" session/IP sentinel that start_session/submit_score already
+// treat as exempt from rate-limiting and IP tracking.
+
+const GUEST_NAME_RE = /^Guest_[A-Za-z0-9]{4}$/;
+const GUEST_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+export function isGuestName(name) {
+  return GUEST_NAME_RE.test(name);
+}
+
+function randomGuestName() {
+  let suffix = "";
+  for (let i = 0; i < 4; i++) suffix += GUEST_CHARS[Math.floor(Math.random() * GUEST_CHARS.length)];
+  return `Guest_${suffix}`;
+}
+
+// Retries a few times against the same availability check real names use, so
+// two guests can't collide. Astronomically unlikely to exhaust every retry
+// (62^4 ≈ 14.8M combinations) — the last attempt is returned regardless.
+export async function generateGuestName() {
+  let candidate = randomGuestName();
+  for (let i = 0; i < 5; i++) {
+    if (await checkNameAvailable(candidate)) return candidate;
+    candidate = randomGuestName();
+  }
+  return candidate;
 }
 
 // ── Identity registration ─────────────────────────────────────────────────────
