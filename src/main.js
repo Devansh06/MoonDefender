@@ -583,6 +583,49 @@ function updateFullscreenIcons() {
 
 window.addEventListener("resize", resize);
 if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+
+// Native "click" fires at the release point, not the press point. Combined
+// with touch-action:none (which drops the browser's own movement-cancels-tap
+// check), ordinary finger drift during a tap can lift off over a small HUD
+// button even though the press started far away on the canvas. Track where
+// each pointer actually went down (and whether a second finger was already
+// down at that moment) so critical buttons can require a deliberate,
+// single-finger press-and-release on the same element.
+const activeTouches = new Set();
+let lastPointerDownInfo = { target: null, multiTouch: false };
+window.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "touch") activeTouches.add(event.pointerId);
+  lastPointerDownInfo = { target: event.target, multiTouch: activeTouches.size > 1 };
+}, true);
+window.addEventListener("pointerup",     (event) => activeTouches.delete(event.pointerId), true);
+window.addEventListener("pointercancel", (event) => activeTouches.delete(event.pointerId), true);
+
+function isDeliberateTap(event, target) {
+  if (event.detail === 0) return true; // keyboard-activated click (Enter/Space), no pointer to check
+  return !lastPointerDownInfo.multiTouch &&
+    (target === lastPointerDownInfo.target || target.contains(lastPointerDownInfo.target));
+}
+
+// Apply the deliberate-tap check to every button on screen, not just the exit
+// flow: capturing the click at the document level, ahead of each button's own
+// listener, means one rule covers all of them (including ones added later)
+// instead of repeating the guard at each call site.
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest("button");
+  if (btn && !isDeliberateTap(event, btn)) {
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }
+}, true);
+
+// Stop multi-finger touches from being hijacked into browser gestures
+// (pinch-zoom, long-press callout/context menu) mid-game.
+shell.addEventListener("contextmenu", (event) => event.preventDefault());
+shell.addEventListener("gesturestart",  (event) => event.preventDefault());
+shell.addEventListener("gesturechange", (event) => event.preventDefault());
+shell.addEventListener("touchstart", (event) => { if (event.touches.length > 1) event.preventDefault(); }, { passive: false });
+shell.addEventListener("touchmove",  (event) => { if (event.touches.length > 1) event.preventDefault(); }, { passive: false });
+
 shell.addEventListener("pointerdown", (event) => {
   if (event.target.closest("button") || els.overlay.classList.contains("show") || document.getElementById("endScreen")?.classList.contains("show") || els.confirmExitOverlay.classList.contains("show")) return;
   const dx = event.clientX - state.earth.x;
