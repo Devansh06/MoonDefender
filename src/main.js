@@ -1004,7 +1004,7 @@ if (storedName) {
 // ── Change-name button in Preferences ────────────────────────────────
 document.getElementById("changeNameBtn")?.addEventListener("click", () => {
   els.prefsOverlay.classList.remove("show");
-  if (nameInput) nameInput.value = state.playerName !== "Guest" ? state.playerName : "";
+  if (nameInput) nameInput.value = isGuestName(state.playerName) ? "" : state.playerName;
   nameModal.classList.add("show");
   setTimeout(() => nameInput?.focus(), 80);
 });
