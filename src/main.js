@@ -935,6 +935,12 @@ async function confirmName() {
   if (!name) { nameInput?.classList.add("input-error"); return; }
   nameInput?.classList.remove("input-error");
 
+  if (isGuestName(name)) {
+    if (nameErrorEl) nameErrorEl.style.display = "";
+    nameInput?.classList.add("input-error");
+    return;
+  }
+
   if (isEnabled()) {
     if (nameConfirmBtn) nameConfirmBtn.disabled = true;
     const available = await checkNameAvailable(name);
@@ -949,7 +955,7 @@ async function confirmName() {
   // Generate a fresh ECDSA keypair and register it under this callsign.
   // A new keypair is always generated when a name is set or changed so that
   // each callsign is tied to a unique device identity.
-  if (isEnabled() && name !== "Guest") {
+  if (isEnabled()) {
     if (nameConfirmBtn) nameConfirmBtn.disabled = true;
     try {
       const pubJwk = await generateIdentity();
