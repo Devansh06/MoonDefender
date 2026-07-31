@@ -971,8 +971,12 @@ async function confirmName() {
 }
 
 nameConfirmBtn?.addEventListener("click", confirmName);
-nameSkipBtn?.addEventListener("click", () => {
-  applyName("Guest");
+nameSkipBtn?.addEventListener("click", async () => {
+  if (nameSkipBtn) nameSkipBtn.disabled = true;
+  const name = await generateGuestName();
+  if (nameSkipBtn) nameSkipBtn.disabled = false;
+  storeName(name);
+  applyName(name);
   nameModal.classList.remove("show");
   loadLeaderboardAndShowOverlay();
 });
