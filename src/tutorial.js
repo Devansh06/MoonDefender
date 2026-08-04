@@ -466,6 +466,10 @@ const ROCK_TYPE_STEPS = {
       waitFor() { return noActiveRock("catastrophe") || tutorialClock > 90; },
       leave() { state.rocks = []; state.bossActive = false; },
     },
+    {
+      enter() { missionControl.speak("**Catastrophe averted.**"); },
+      waitFor() { return true; },
+    },
   ],
 };
 
