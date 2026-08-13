@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
-    "test:integration": "firebase emulators:exec --only firestore,functions,auth \"node --test 'test-integration/*.test.js'\"",
+    "test:integration": "firebase emulators:exec --config ../firebase.json --only firestore --project demo-moondefender \"node --test test-integration/flow.test.js\"",
     "serve": "firebase emulators:start --only functions,firestore,auth",
     "deploy": "firebase deploy --only functions"
   },
