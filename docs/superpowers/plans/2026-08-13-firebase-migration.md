@@ -269,8 +269,8 @@ ESM (`"type": "module"`) matches the client's module style. Node 22 is the curre
   "engines": { "node": "22" },
   "main": "index.js",
   "scripts": {
-    "test": "node --test test/",
-    "test:integration": "firebase emulators:exec --only firestore,functions,auth \"node --test test-integration/\"",
+    "test": "node --test \"test/*.test.js\"",
+    "test:integration": "firebase emulators:exec --only firestore,functions,auth \"node --test 'test-integration/*.test.js'\"",
     "serve": "firebase emulators:start --only functions,firestore,auth",
     "deploy": "firebase deploy --only functions"
   },

@@ -3,3 +3,13 @@ serve-local.cjs
 .superpowers/
 .agents/
 .claude/
+
+# Firebase
+node_modules/
+migration/export/
+serviceAccountKey.json
+**/serviceAccountKey.json
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

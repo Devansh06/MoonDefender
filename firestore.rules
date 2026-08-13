@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Public boards: anyone may read, nobody may write.
+    // All writes go through Cloud Functions using the Admin SDK,
+    // which bypasses these rules entirely.
+    match /leaderboard/{name} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /sentinels/{name} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Identities, sessions and the claim audit log are server-only.
+    match /players/{name}   { allow read, write: if false; }
+    match /sessions/{id}    { allow read, write: if false; }
+    match /claims/{id}      { allow read, write: if false; }
+
+    // Anything not matched above is denied.
+    match /{document=**}    { allow read, write: if false; }
+  }
+}
