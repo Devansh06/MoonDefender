@@ -1,8 +1,22 @@
-// Supabase leaderboard — fill in credentials to enable global high scores.
-// Setup:
-//   1. Create a free project at https://supabase.com
-//   2. In SQL Editor, run the contents of supabase/schema.sql
-//   3. Copy your project URL and anon key from Project Settings → API
+// Firebase backend — the leaderboard, identities and anti-cheat checks.
+// These values are public by design: the authorization boundary is server-side
+// (Security Rules deny every client write; Cloud Functions hold the privilege).
+//
+// Setup: Firebase console -> Project settings -> Your apps -> Web app -> Config
 
-export const SUPABASE_URL = "https://gnijgvmzwghbtihlgaae.supabase.co";
-export const SUPABASE_ANON_KEY = "sb_publishable_BeaUuXeg72X4GUDzQTc_CA_GHeInj1t";
+export const FIREBASE_CONFIG = {
+  apiKey:            "REPLACE_ME",
+  authDomain:        "moon-defender.firebaseapp.com",
+  projectId:         "moon-defender",
+  storageBucket:     "moon-defender.firebasestorage.app",
+  messagingSenderId: "REPLACE_ME",
+  appId:             "REPLACE_ME",
+  measurementId:     "REPLACE_ME",
+};
+
+// reCAPTCHA Enterprise site key for App Check.
+// Google Cloud Console -> reCAPTCHA Enterprise -> your Website key.
+export const RECAPTCHA_SITE_KEY = "REPLACE_ME";
+
+// Cloud Functions region — must match setGlobalOptions in functions/index.js.
+export const FUNCTIONS_REGION = "asia-south1";

@@ -1,4 +1,4 @@
-const CACHE = "moon-defender-v1";
+const CACHE = "moon-defender-v2";
 const ASSETS = [
   "/",
   "/index.html",
@@ -19,6 +19,9 @@ const ASSETS = [
   "/src/tutorial.js",
   "/src/mission-control.js",
   "/src/leaderboard.js",
+  "/src/firebase.js",
+  "/src/auth.js",
+  "/src/identity.js",
   "/src/utils.js",
   "/src/constants.js",
   "/src/config.js",

@@ -1,28 +1,31 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { firebase, isConfigured } from "./firebase.js";
+import { authReady } from "./auth.js";
 import { signPayload } from "./identity.js";
 
-const TABLE = "leaderboard";
 export const TOP_N = 20;
 
-export const isEnabled = () => Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+export const isEnabled = () => isConfigured();
 
-function apiHeaders() {
-  return {
-    "apikey":        SUPABASE_ANON_KEY,
-    "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-    "Content-Type":  "application/json",
-  };
+// ── Callable helper ───────────────────────────────────────────────────────────
+async function call(name, data) {
+  const fb = await firebase();
+  if (!fb) return null;
+  if (!(await authReady())) return null;
+  try {
+    const fn = fb.fn.httpsCallable(fb.fns, name);
+    const res = await fn(data);
+    return res.data;
+  } catch (err) {
+    console.warn(`${name} failed:`, err);
+    return null;
+  }
 }
 
 // ── IP detection ──────────────────────────────────────────────────────────────
+// Retained only so main.js keeps working unchanged. The backend no longer uses
+// IP for anything — rate limiting and identity are per-UID now.
 export async function getPlayerIP() {
-  try {
-    const res  = await fetch("https://api.ipify.org?format=json", { cache: "no-store" });
-    const json = await res.json();
-    return json.ip || "unknown";
-  } catch {
-    return "unknown";
-  }
+  return "n/a";
 }
 
 // ── Name storage ──────────────────────────────────────────────────────────────
@@ -50,42 +53,51 @@ export function isMySub(playerName, score, level) {
   return getLocalSubs().some(s => s.name === playerName && s.score === score && s.level === level);
 }
 
-// ── Leaderboard fetch ─────────────────────────────────────────────────────────
-export async function fetchLeaderboard() {
-  if (!isEnabled()) return [];
+// ── Board fetches (direct Firestore reads, no function hop) ───────────────────
+async function fetchBoard(collectionName, orderField) {
+  const fb = await firebase();
+  if (!fb) return [];
   try {
-    const url = `${SUPABASE_URL}/rest/v1/${TABLE}?select=player_name,score,level,accuracy&order=score.desc&limit=${TOP_N}`;
-    const res = await fetch(url, { headers: apiHeaders() });
-    return res.ok ? await res.json() : [];
-  } catch {
+    const { collection, getDocs, limit, orderBy, query } = fb.fs;
+    const q = query(collection(fb.db, collectionName), orderBy(orderField, "desc"), limit(TOP_N));
+    const snap = await getDocs(q);
+    return snap.docs.map(d => d.data());
+  } catch (err) {
+    console.warn(`${collectionName} fetch failed:`, err);
     return [];
   }
 }
 
-// ── Name availability pre-check ───────────────────────────────────────────────
-export async function checkNameAvailable(name) {
-  if (!isEnabled()) return true;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/check_name`, {
-      method:  "POST",
-      headers: apiHeaders(),
-      body:    JSON.stringify({ p_name: name.trim() }),
-    });
-    if (!res.ok) return true;
-    const json = await res.json();
-    return json.available !== false;
-  } catch {
-    return true;
-  }
+export async function fetchLeaderboard() {
+  return fetchBoard("leaderboard", "score");
 }
 
-// ── Guest names ────────────────────────────────────────────────────────────
-// Guests get an auto-assigned "Guest_XXXX" name (4 alphanumeric chars) instead
-// of typing a callsign. They never register an identity or send a real IP —
-// see main.js for how isGuestName() routes submissions through the
-// "anonymous" session/IP sentinel that start_session/submit_score already
-// treat as exempt from rate-limiting and IP tracking.
+export async function fetchSentinels() {
+  return fetchBoard("sentinels", "survivalSeconds");
+}
 
+// ── Name availability ─────────────────────────────────────────────────────────
+export async function checkNameAvailable(name) {
+  const res = await call("checkName", { name: name.trim() });
+  if (!res) return true;          // fail open, matching previous behaviour
+  return res.available !== false;
+}
+
+// Richer variant for the reclaim UI: reports whether an unavailable name can
+// be claimed, whether it needs a code, and what score comes with it.
+export async function checkNameStatus(name) {
+  const res = await call("checkName", { name: name.trim() });
+  if (!res) return { available: true, claimable: false };
+  return {
+    available:    res.available !== false,
+    claimable:    Boolean(res.claimable),
+    requiresCode: Boolean(res.requiresCode),
+    score:        res.score ?? null,
+    level:        res.level ?? null,
+  };
+}
+
+// ── Guest names ───────────────────────────────────────────────────────────────
 const GUEST_NAME_RE = /^Guest_[A-Za-z0-9]{4}$/;
 const GUEST_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -111,124 +123,54 @@ export async function generateGuestName() {
   return candidate;
 }
 
-// ── Identity registration ─────────────────────────────────────────────────────
-// Called once when a player chooses a callsign for the first time.
-// Sends the public key JWK to the Edge Function; the private key never leaves
-// this browser (it's non-extractable in IndexedDB).
+// ── Identity registration and reclaim ─────────────────────────────────────────
+export async function registerPublicKey(name, pubJwk, code = null) {
+  const res = await call("registerKey", { name: name.trim(), publicKeyJwk: pubJwk, code });
+  return res ?? { registered: false, reason: "network_error" };
+}
 
-export async function registerPublicKey(name, pubJwk) {
-  if (!isEnabled()) return { registered: false, reason: "disabled" };
+// Binds this device's keypair to an already-owned name. Used after signing in
+// with Google on a new device, where the UID proves ownership but the local
+// keypair is unknown to the server.
+export async function rotateDeviceKey(name) {
+  const { generateIdentity } = await import("./identity.js");
+  const pubJwk = await generateIdentity();
+  const res = await call("rotateKey", { name: name.trim(), publicKeyJwk: pubJwk });
+  return res ?? { rotated: false, reason: "network_error" };
+}
+
+// ── Session ───────────────────────────────────────────────────────────────────
+export async function startSession() {
+  const res = await call("startSession", {});
+  return res?.sessionId ?? null;
+}
+
+// ── Score submission ──────────────────────────────────────────────────────────
+// Registered players sign the payload; guests are authenticated by their
+// anonymous Auth UID plus App Check. There is no IP-based fallback any more.
+
+async function trySign(payload) {
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/register-key`, {
-      method:  "POST",
-      headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
-      body:    JSON.stringify({ name: name.trim(), public_key_jwk: pubJwk }),
-    });
-    if (!res.ok) return { registered: false, reason: "server_error" };
-    return await res.json();
-  } catch {
-    return { registered: false, reason: "network_error" };
+    const { signature } = await signPayload(payload);
+    return signature;
+  } catch (err) {
+    if (err?.message === "no_identity") return null;
+    throw err;
   }
 }
 
-// ── Wall of Sentinels ─────────────────────────────────────────────────────────
-
-export async function fetchSentinels() {
-  if (!isEnabled()) return [];
-  try {
-    const url = `${SUPABASE_URL}/rest/v1/sentinel_scores?select=player_name,survival_seconds&order=survival_seconds.desc&limit=${TOP_N}`;
-    const res = await fetch(url, { headers: apiHeaders() });
-    return res.ok ? await res.json() : [];
-  } catch {
-    return [];
-  }
+export async function submitScore(name, score, level, ip, accuracy = 100, sessionId = null) {
+  if (!isEnabled() || !name || score <= 0) return null;
+  const payload = { accuracy, level, name, score, sessionId };
+  const signature = await trySign(payload);
+  const res = await call("submitScore", { ...payload, signature });
+  if (res?.inserted) recordLocalSub(name, score, level);
+  return res;
 }
 
 export async function submitSentinelScore(name, survivalSeconds, sessionId = null) {
   if (!isEnabled() || !name || survivalSeconds < 1) return null;
-  try {
-    const payload = { name, session_id: sessionId, survival_seconds: survivalSeconds };
-    const { signature, pubJwk } = await signPayload(payload);
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/submit-sentinel`, {
-      method:  "POST",
-      headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
-      body:    JSON.stringify({ ...payload, signature, pub_key_jwk: pubJwk }),
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (e) {
-    console.warn("Sentinel submit failed:", e);
-    return null;
-  }
-}
-
-// ── Session management ────────────────────────────────────────────────────────
-export async function startSession(ip) {
-  if (!isEnabled()) return null;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/start_session`, {
-      method:  "POST",
-      headers: apiHeaders(),
-      body:    JSON.stringify({ p_ip: ip || "anonymous" }),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    return json?.session_id ?? null;
-  } catch {
-    return null;
-  }
-}
-
-// ── Score submission ──────────────────────────────────────────────────────────
-// Cryptographic path: signs the payload with the device's private key, then
-// calls the Edge Function which verifies the signature server-side.
-// Falls back to the legacy RPC only if no keypair is stored (guest players).
-
-export async function submitScore(name, score, level, ip, accuracy = 100, sessionId = null) {
-  if (!isEnabled() || !name || score <= 0) return null;
-
-  // Attempt cryptographic path.
-  try {
-    const payload = { name, score, level, accuracy, session_id: sessionId };
-    const { signature, pubJwk } = await signPayload(payload);
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/submit-score`, {
-      method:  "POST",
-      headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
-      body:    JSON.stringify({ ...payload, signature, pub_key_jwk: pubJwk }),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (json?.inserted) recordLocalSub(name, score, level);
-    return json;
-  } catch (err) {
-    // no_identity thrown from signPayload — fall through to legacy RPC.
-    if (err?.message !== "no_identity") {
-      console.warn("Score submit failed:", err);
-      return null;
-    }
-  }
-
-  // Legacy path for players who haven't registered a keypair (guests).
-  if (!ip || ip === "unknown") return { inserted: false, reason: "no_ip" };
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_score`, {
-      method:  "POST",
-      headers: apiHeaders(),
-      body:    JSON.stringify({
-        p_name:       name,
-        p_ip:         ip,
-        p_score:      score,
-        p_level:      level,
-        p_accuracy:   accuracy,
-        p_session_id: sessionId,
-      }),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (json?.inserted) recordLocalSub(name, score, level);
-    return json;
-  } catch (e) {
-    console.warn("Score submit (legacy) failed:", e);
-    return null;
-  }
+  const payload = { name, sessionId, survivalSeconds };
+  const signature = await trySign(payload);
+  return call("submitSentinel", { ...payload, signature });
 }

@@ -487,6 +487,30 @@ button {
   gap: 10px;
 }
 
+.pref-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: .7;
+}
+
+.claim-block {
+  margin-top: 12px;
+}
+
+.claim-info {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  opacity: .85;
+}
+
+#claimCodeInput {
+  text-transform: uppercase;
+  letter-spacing: 3px;
+  text-align: center;
+}
+
 .sat-options {
   display: flex;
   gap: 6px;

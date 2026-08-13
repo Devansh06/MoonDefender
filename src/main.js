@@ -1,7 +1,8 @@
 import { LEVEL_TIME, TOTAL_LEVELS, BOSS_LEVELS, AUTO_ATTACK_MODES, AUTO_ATTACK_LABELS, ROCK_DAMAGE } from "./constants.js";
 import { rand, norm } from "./utils.js";
 import { els, canvas, shell, state } from "./state.js";
-import { isEnabled, getPlayerIP, getStoredName, storeName, fetchLeaderboard, fetchSentinels, submitScore, submitSentinelScore, startSession, isMySub, checkNameAvailable, registerPublicKey, isGuestName, generateGuestName, TOP_N } from "./leaderboard.js";
+import { isEnabled, getPlayerIP, getStoredName, storeName, fetchLeaderboard, fetchSentinels, submitScore, submitSentinelScore, startSession, isMySub, checkNameStatus, registerPublicKey, rotateDeviceKey, isGuestName, generateGuestName, TOP_N } from "./leaderboard.js";
+import { authReady, linkGoogle, googleStatus } from "./auth.js";
 import { generateIdentity } from "./identity.js";
 import { resize, updateMoon, addEarthDamage, earthTexture } from "./world.js";
 import { resolveRockCollisions, integrateRock } from "./physics.js";
@@ -90,12 +91,10 @@ export function resetGame() {
 
   // Register a server-side session so the score submission can be validated.
   // Non-blocking: if this fails the score simply won't be accepted server-side.
-  // Guests use the "anonymous" IP sentinel: start_session/submit_score already
-  // treat it as exempt from rate-limiting and store it as-is instead of a
-  // real IP — see docs/superpowers/specs/2026-08-01-guest-scoring-design.md.
+  // The session is owned by the player's anonymous Auth UID, which also drives
+  // rate limiting — guests and registered players use the identical path now.
   if (isEnabled() && state.playerName) {
-    const sessionIp = isGuestName(state.playerName) ? "anonymous" : state.playerIP;
-    startSession(sessionIp).then(id => { state.sessionId = id; }).catch(() => {});
+    startSession().then(id => { state.sessionId = id; }).catch(() => {});
   }
 }
 
@@ -371,13 +370,13 @@ function endGame(message) {
       lbStatusEl.textContent = "Score didn't beat your personal best — not saved.";
     } else if (result.reason === "name_taken") {
       lbStatusEl.textContent = "Name is registered to a different device.";
-    } else if (result.reason === "no_ip" || result.reason === "missing_signature" || result.reason === "invalid_key" || result.reason === "signature_invalid" || result.reason === "unregistered_player" || result.reason === "key_mismatch") {
+    } else if (result.reason === "no_ip" || result.reason === "missing_signature" || result.reason === "invalid_key" || result.reason === "signature_invalid" || result.reason === "unregistered_player" || result.reason === "key_mismatch" || result.reason === "unauthenticated") {
       lbStatusEl.textContent = "Couldn't verify identity — score not saved.";
     } else if (result.reason === "too_fast") {
       lbStatusEl.textContent = "Score rejected: game session too short.";
     } else if (result.reason === "score_implausible") {
       lbStatusEl.textContent = "Score rejected: exceeds level maximum.";
-    } else if (["no_session", "invalid_session", "session_used", "session_ip_mismatch"].includes(result.reason)) {
+    } else if (["no_session", "invalid_session", "session_used", "session_ip_mismatch", "session_owner_mismatch"].includes(result.reason)) {
       lbStatusEl.textContent = "Score rejected: session invalid.";
     }
   };
@@ -745,6 +744,7 @@ els.prefsBtn.addEventListener("click", () => {
   if (d) d.textContent = state.playerName || "—";
   els.overlay.classList.remove("show");
   els.prefsOverlay.classList.add("show");
+  refreshGoogleStatus().catch(() => {});
 });
 els.prefsBackBtn.addEventListener("click",  () => { els.prefsOverlay.classList.remove("show"); els.overlay.classList.add("show"); });
 document.querySelectorAll(".sat-btn").forEach(btn => {
@@ -963,14 +963,44 @@ async function confirmName() {
     return;
   }
 
+  const claimBlock = document.getElementById("claimBlock");
+  const claimInfo  = document.getElementById("claimInfo");
+  const claimInput = document.getElementById("claimCodeInput");
+  const claimCode  = claimInput?.value.trim() || null;
+
+  const failName = (msg) => {
+    if (nameConfirmBtn) nameConfirmBtn.disabled = false;
+    if (nameErrorEl) { nameErrorEl.textContent = msg; nameErrorEl.style.display = ""; }
+    nameInput?.classList.add("input-error");
+  };
+
   if (isEnabled()) {
     if (nameConfirmBtn) nameConfirmBtn.disabled = true;
-    const available = await checkNameAvailable(name);
+    const status = await checkNameStatus(name);
     if (nameConfirmBtn) nameConfirmBtn.disabled = false;
-    if (!available) {
-      if (nameErrorEl) nameErrorEl.style.display = "";
-      nameInput?.classList.add("input-error");
+
+    // Taken by an active owner — nothing the player can do.
+    if (!status.available && !status.claimable) {
+      failName("That callsign is already taken.");
       return;
+    }
+
+    // An imported name nobody owns yet. Show what claiming it carries over,
+    // and for the three migrated key-holders, demand their claim code first.
+    if (!status.available && status.claimable && claimBlock) {
+      const carries = status.score
+        ? `Claiming ${name} — ${status.score.toLocaleString()}, Level ${status.level}.`
+        : `Claiming ${name}.`;
+      if (claimInfo) {
+        claimInfo.textContent = status.requiresCode
+          ? `${carries} This callsign needs a claim code.`
+          : carries;
+      }
+      claimBlock.style.display = "";
+      if (status.requiresCode && !claimCode) {
+        setTimeout(() => claimInput?.focus(), 60);
+        return;   // wait for the code, then confirm again
+      }
     }
   }
 
@@ -981,16 +1011,20 @@ async function confirmName() {
     if (nameConfirmBtn) nameConfirmBtn.disabled = true;
     try {
       const pubJwk = await generateIdentity();
-      const result = await registerPublicKey(name, pubJwk);
-      if (result?.reason === "name_taken") {
-        if (nameConfirmBtn) nameConfirmBtn.disabled = false;
-        if (nameErrorEl) nameErrorEl.style.display = "";
-        nameInput?.classList.add("input-error");
+      const result = await registerPublicKey(name, pubJwk, claimCode);
+      if (!result?.registered) {
+        if (result?.reason === "invalid_code")             failName("That claim code isn't right.");
+        else if (result?.reason === "claim_code_required") failName("This callsign needs a claim code.");
+        else if (result?.reason === "name_taken")          failName("That callsign is already taken.");
+        else                                               failName("Couldn't register that callsign.");
         return;
       }
-    } catch { /* non-blocking — player can still play via legacy path */ }
+    } catch { /* non-blocking — player can still play offline */ }
     if (nameConfirmBtn) nameConfirmBtn.disabled = false;
   }
+
+  if (claimBlock) claimBlock.style.display = "none";
+  if (claimInput) claimInput.value = "";
 
   storeName(name);
   applyName(name);
@@ -1011,8 +1045,58 @@ nameSkipBtn?.addEventListener("click", async () => {
 nameInput?.addEventListener("keydown", e => { if (e.key === "Enter") confirmName(); });
 nameInput?.addEventListener("input",   () => nameInput.classList.remove("input-error"));
 
+// ── Google account linking ────────────────────────────────────────────
+// Linking preserves the anonymous UID, so the player's callsign and score
+// survive a device change — the keypair alone cannot do that.
+async function refreshGoogleStatus() {
+  const el  = document.getElementById("googleStatus");
+  const btn = document.getElementById("linkGoogleBtn");
+  if (!el || !btn) return;
+  const status = await googleStatus();
+  if (!status.available) {
+    el.textContent = "Offline — sign-in unavailable.";
+    btn.disabled = true;
+  } else if (status.linked) {
+    el.textContent = `Linked to ${status.email}. Your callsign follows you across devices.`;
+    btn.disabled = true;
+    btn.textContent = "Linked";
+  } else {
+    el.textContent = "Link a Google account to keep your callsign if you change device.";
+    btn.disabled = false;
+    btn.textContent = "Link";
+  }
+}
+
+document.getElementById("linkGoogleBtn")?.addEventListener("click", async () => {
+  const el = document.getElementById("googleStatus");
+  const btn = document.getElementById("linkGoogleBtn");
+  if (btn) btn.disabled = true;
+  if (el) el.textContent = "Opening Google sign-in…";
+  const result = await linkGoogle();
+
+  if (!result.linked) {
+    if (el) {
+      el.textContent = result.reason === "cancelled"
+        ? "Sign-in cancelled."
+        : "Couldn't link that account.";
+    }
+    if (btn) btn.disabled = false;
+    return;
+  }
+
+  if (result.switchedAccount) {
+    // Signed into a pre-existing identity; rebind this device's keypair so
+    // signature-based submission works again.
+    const name = getStoredName();
+    if (name && !isGuestName(name)) await rotateDeviceKey(name);
+    if (el) el.textContent = "Signed in. Your existing callsign has been restored.";
+  }
+  await refreshGoogleStatus();
+});
+
 // ── Startup ───────────────────────────────────────────────────────────
 getPlayerIP().then(ip => { state.playerIP = ip; });
+authReady().catch(() => {});
 
 const storedName = getStoredName();
 if (storedName) {

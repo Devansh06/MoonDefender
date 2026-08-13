@@ -62,6 +62,11 @@
             <p style="margin:0 0 22px">Enter your callsign to appear on the global leaderboard.</p>
             <input id="nameInput" class="name-input" type="text" maxlength="20" placeholder="Your callsign…" autocomplete="off" spellcheck="false">
             <p id="nameError" style="display:none;margin:8px 0 0;font-size:13px;color:#ff6e7b">Name is taken by another player.</p>
+            <div id="claimBlock" class="claim-block" style="display:none">
+              <p id="claimInfo" class="claim-info"></p>
+              <input id="claimCodeInput" class="name-input" type="text" maxlength="9" placeholder="CLAIM CODE"
+                     autocomplete="off" autocapitalize="characters" spellcheck="false">
+            </div>
             <nav class="panel-nav" style="margin-top:12px">
               <button id="nameConfirmBtn" class="nav-btn nav-primary" type="button">Enter</button>
               <button id="nameSkipBtn" class="nav-btn" type="button">Play as Guest</button>
@@ -411,6 +416,13 @@
                   <button id="changeNameBtn" class="setting-btn" type="button">Change</button>
                 </div>
               </div>
+              <div class="pref-row">
+                <span class="pref-label">Google account</span>
+                <div class="callsign-pref">
+                  <button id="linkGoogleBtn" class="setting-btn" type="button">Link</button>
+                </div>
+              </div>
+              <p id="googleStatus" class="pref-hint"></p>
               <div class="pref-row">
                 <span class="pref-label">Auto-Attack</span>
                 <button id="autoModeBtn" class="setting-btn" type="button" title="Cycle auto-attack targeting mode">
