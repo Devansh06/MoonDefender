@@ -1,0 +1,14 @@
+{
+  "name": "moon-defender-migration",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "export": "node export-from-supabase.js",
+    "import": "node import-to-firestore.js",
+    "codes": "node generate-claim-codes.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
