@@ -186,7 +186,9 @@ Anonymous Auth can be **upgraded** to a Google account without changing the UID.
 
 1. **Create project** — name `moon-defender`, **Google Analytics ON**.
 2. **Upgrade to Blaze** — ⚙️ → Usage and billing → Modify plan. **Set a $1 budget alert.**
-3. **Firestore** — Build → Firestore Database → Create → **Production mode** → location **`asia-south1`**. ⚠️ Location is **permanent**.
+3. **Firestore** — Build → Firestore Database → Create → **Standard edition** → **Production mode** → location **`asia-south1`**. ⚠️ Location is **permanent**.
+
+   Standard, not Enterprise: Standard carries the no-cost daily quota (50k reads / 20k writes / 1 GiB) this plan depends on, and auto-creates the single-field indexes both board queries need. Enterprise creates **no** automatic indexes, bills on byte-tranche units with no confirmed free allowance, and charges separately for real-time updates. Its advantages — MongoDB compatibility, Pipeline operations, 5× throughput — are irrelevant to twelve documents and two sorted queries. Standard → Enterprise is a documented migration path, so this is also the reversible choice.
 4. **Authentication** — Build → Authentication → Sign-in method → **Anonymous** → Enable.
 5. **Register Web app** — Add app → Web → nickname "Moon Defender Web" → tick "Also set up Firebase Hosting". Copy `firebaseConfig` into [src/config.js](../../../src/config.js).
 6. **App Check** — register the Web app with **reCAPTCHA Enterprise**. Create the key in Google Cloud Console → reCAPTCHA Enterprise → Create key → *Website* → domains `moon-defender.web.app` **and** `localhost`. Paste the site key into App Check. **Leave enforcement OFF** until real traffic is verified passing.
