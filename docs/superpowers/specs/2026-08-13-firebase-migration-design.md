@@ -207,13 +207,28 @@ Anonymous Auth can be **upgraded** to a Google account without changing the UID.
 
 **Claim codes.** `migration/generate-claim-codes.js` writes `claimCodeHash` to the 3 docs and prints plaintext codes once.
 
-**Cutover.** Deploy rules + functions + hosting → import → smoke-test a real game on `.web.app` and verify the document lands → flip `config.js` → deploy. **Supabase stays running ~2 weeks** as the rollback path. App Check moves to enforce mode after a week of clean monitoring.
+**Cutover.** Because `main` and `supabase-legacy` are separate branches serving separate hosts, there is no risky in-place flip: `main` is the Firebase version from its first commit, and nothing reaches live players until they are pointed at the new URL. Sequence is deploy rules + functions + hosting → import → smoke-test a real game on `.web.app` and verify the document lands → then share the new URL. App Check moves to enforce mode after a week of clean monitoring.
 
-**Retiring GitHub Pages.** Pages stays live and pointed at Supabase until the Firebase cutover is verified. It is then replaced — not deleted — with a redirect page to `https://moon-defender.web.app`. Deleting it outright would strand returning players on a dead URL with no signpost; leaving it *playable* is worse still, since scores written there would go to the abandoned Supabase database and be silently lost. The redirect is the only safe end state.
+### Branch strategy
 
-⚠️ **These two cannot share a directory.** GitHub Pages currently serves the repo root from `main`, and Firebase Hosting will deploy that same root. Overwriting `index.html` with a redirect would break the live game. The two must be decoupled first: **create a `gh-pages` branch containing only a redirect `index.html`, and switch the Pages source to that branch.** `main` stays the game and is what Firebase deploys. Do this as part of cutover, not before.
+**Verified 2026-08-13:** GitHub Pages serves the repo **root of `main`**. `origin` had exactly one branch, there are no Actions workflows, and the live site returns the Supabase `config.js` byte-for-byte. Any Firebase code merged to `main` would therefore reach live players immediately.
 
-**Rollback.** Revert the `config.js` commit and redeploy to Firebase Hosting; the client points back at Supabase, which is untouched during the window. Rollback stays available until GitHub Pages is converted to a redirect, so convert it only once you are confident.
+The two hosts are decoupled by branch, and this must happen **before** the first Firebase commit lands on `main`:
+
+| Branch | Serves | Backend |
+|---|---|---|
+| `supabase-legacy` | GitHub Pages (`devansh06.github.io/MoonDefender/`) | Supabase, frozen |
+| `main` | Firebase Hosting (`moon-defender.web.app`) | Firebase |
+
+**Step 0 (done):** `supabase-legacy` created from `origin/main` at `30ed6f5` — the exact live commit.
+
+**Step 1 (owner, manual):** Repo → Settings → Pages → Source: *Deploy from a branch* → Branch `supabase-legacy` / `(root)` → Save. Content is identical, so a successful switch is visually indistinguishable.
+
+`supabase-legacy` is then frozen — no further commits. It keeps existing players running on Supabase until that project pauses, giving an unlimited-length rollback window rather than a two-week one.
+
+**Retiring it.** Once the Firebase version is proven and players have moved, `supabase-legacy`'s `index.html` is replaced with a redirect to `https://moon-defender.web.app`. It is not deleted: deleting strands returning players on a dead URL with no signpost, and leaving it *playable* is worse still, since scores written there go to an abandoned database and are silently lost. A redirect is the only safe end state.
+
+**Rollback.** The old URL keeps working the entire time — `supabase-legacy` on GitHub Pages is never modified. Rolling back means simply continuing to point players at `devansh06.github.io/MoonDefender/` instead of the new URL. No revert, no redeploy, no data risk. This holds until `supabase-legacy` is converted to a redirect, which is the point of no return; do it only once the Firebase version is proven.
 
 ## Repo changes
 
@@ -229,8 +244,8 @@ Anonymous Auth can be **upgraded** to a Google account without changing the UID.
 | `functions/` | New — 5 callables, own `package.json` |
 | `firestore.rules`, `firebase.json`, `.firebaserc` | New |
 | `migration/` | New; `migration/export/` and service-account key gitignored |
-| `supabase/` | Kept as archive until cutover confirmed, then deleted |
-| `gh-pages` branch | New, at cutover — redirect-only `index.html`; Pages source switched to it |
+| `supabase/` | Deleted from `main` — preserved on `supabase-legacy` |
+| `supabase-legacy` branch | Created and frozen; Pages source switched to it. Later becomes a redirect |
 | [CLAUDE.md](../../../CLAUDE.md) | Backend section rewritten |
 
 **No build step is introduced.** Firebase ships ESM builds on gstatic, so client modules keep using bare `import` statements. `package.json` exists only inside `functions/`, which deploys separately.
